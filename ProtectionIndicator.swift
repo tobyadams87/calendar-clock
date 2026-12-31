@@ -14,6 +14,8 @@ import notify
 //    `DisplayInUseState` and deletes it when it takes the icon away (at screen lock, for example).
 //  • It un-hides its own menu bar item each time it adds the icon. Keeping that item marked hidden
 //    makes every new icon a settings change, which arrives a few milliseconds after it's added.
+//    macOS deletes the mark whenever it takes the icon away, without a notification, so it's checked
+//    each time `DisplayInUseState` is saved.
 // Both are watched with key-value observing. While the indicator is set to Show, not even that runs.
 //
 // It never touches macOS's record of which apps used Protection Override, or their permissions.
@@ -139,6 +141,8 @@ final class ProtectionIndicator: NSObject {
             LiveActivityList.update(hide: [], show: Self.hiddenHere)
             if IconEntry.isAllowed == false { IconEntry.setAllowed(true) }   // brings back a hidden icon
             IconEntry.setMarkedHidden(false)
+            // Starting afresh leaves nothing of this in memory.
+            DispatchQueue.main.async { Self.relaunch() }
         }
     }
 
@@ -182,6 +186,14 @@ final class ProtectionIndicator: NSObject {
         guard Self.mode != .show else { return }
         let apps = currentApps()
         let ids = apps.map { Set($0.map(\.id)) }
+        // The icon went away while apps were still using Protection Override: macOS swaps it for a Live
+        // Activity when another app starts. It comes back once that's hidden, so get ready first.
+        let iconWentAway = ids != nil && Self.managesIcon && !IconEntry.isMarked
+        if iconWentAway {
+            iconIsUp = false
+            getReadyForNextIcon()
+            queue.asyncAfter(deadline: .now() + 2) { [self] in iconMayBeBack() }
+        }
         if let lastIDs, lastIDs == ids { return }
         lastIDs = .some(ids)
 
@@ -228,6 +240,14 @@ final class ProtectionIndicator: NSObject {
         IconEntry.setMarkedHidden(true)
     }
 
+    /// The icon can also come back before the mark does, if the Live Activity ended by itself. Nothing
+    /// reports that, but its entry has been allowed for long enough by now for this change to hide it.
+    private func iconMayBeBack() {
+        guard Self.managesIcon, !iconIsUp, let apps = currentApps() else { return }
+        iconIsUp = true
+        if Self.hidesIcon(for: Set(apps.map(\.id))) { IconEntry.setAllowed(false) }
+    }
+
     /// The agent has just added its icon. MenuBarAgent creates the item within about 25 ms and takes
     /// about a quarter of a second to draw it.
     private func iconAdded(at addedAt: Date) {
@@ -240,14 +260,6 @@ final class ProtectionIndicator: NSObject {
             } else {
                 Thread.sleep(until: addedAt.addingTimeInterval(0.1))
                 IconEntry.setAllowed(false)
-                // On a busy Mac (just unlocked, say) the item can be created later than that. Checked off
-                // `queue`, which has to be free to get ready for the next icon.
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 2) { [self] in
-                    guard Self.iconWasCreatedTooLate() else { return }
-                    queue.async { [self] in
-                        if iconIsUp, currentApps() != nil, IconEntry.isAllowed == false { flip() }
-                    }
-                }
             }
         } else if IconEntry.isAllowed == false {
             IconEntry.setAllowed(true)
@@ -261,14 +273,6 @@ final class ProtectionIndicator: NSObject {
         IconEntry.setAllowed(true)
         Thread.sleep(forTimeInterval: 1.5)
         IconEntry.setAllowed(false)
-    }
-
-    /// One look at the last few seconds of the system log (about 0.15 s of CPU, once per icon):
-    /// MenuBarAgent notes whether an item was allowed when it created it. If not, it missed the change.
-    private static func iconWasCreatedTooLate() -> Bool {
-        let output = run("/usr/bin/log", ["show", "--last", "4s", "--style", "compact", "--predicate",
-                                         #"process == "MenuBarAgent" AND category == "statusItems" AND eventMessage BEGINSWITH "Creating status item""#])
-        return output.map { String(decoding: $0, as: UTF8.self).contains("isAllowed: false") } ?? false
     }
 
     // MARK: Choosing (main thread)
@@ -438,6 +442,13 @@ final class ProtectionIndicator: NSObject {
                 list += [app, ["isAllowed": allowed, "location": app, "menuItemLocations": [app]] as [String: Any]]
             }
             return list
+        }
+
+        /// Whether the agent's settings mention the item at all: macOS deletes this when it removes the icon.
+        static var isMarked: Bool {
+            CFPreferencesSynchronize(agentID as CFString, kCFPreferencesCurrentUser, kCFPreferencesAnyHost)
+            return CFPreferencesCopyValue(shownKey as CFString, agentID as CFString,
+                                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost) != nil
         }
 
         /// Marks the item hidden in the agent's own settings (it shows the icon regardless, and un-marks

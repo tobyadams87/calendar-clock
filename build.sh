@@ -7,7 +7,7 @@ set -e
 cd "$(dirname "$0")"
 
 BUNDLE_ID="${BUNDLE_ID:-io.github.tobyadams87.calendarclock}"
-VERSION="1.1.0"
+VERSION="1.1.1"
 # Assembled outside iCloud Drive (its file metadata makes code signing fail), and only installed
 # once everything has worked, so a failed build never removes the installed app.
 STAGE="$(mktemp -d)/Calendar Clock"

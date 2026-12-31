@@ -49,7 +49,7 @@ It suits me perfectly, and I hope someone else finds it useful too.
 
 From macOS 27.3, a Live Activity appears when an app with **System & App Protection Override** permission reads your screen or controls other apps. Turn that off for an app and macOS shows a menu bar icon instead. **⋯ → Protection Indicator** lets you choose:
 
-- **Show**: macOS's normal behaviour (the default).
+- **Show**: macOS's normal behaviour (the default). The feature is completely off: none of its code runs, so it adds nothing to memory or CPU use.
 - **Menu Bar Icon Only**: no Live Activity, just the small icon.
 - **Hide**: neither.
 
@@ -57,7 +57,7 @@ From macOS 27.3, a Live Activity appears when an app with **System & App Protect
 
 Think before hiding it for every app: it's how macOS tells you that something, including an AI tool, is reading your screen or controlling other apps. System Settings → Privacy & Security still lists which apps have permission.
 
-The first time, macOS may ask you to allow access to two settings files; just click **Allow** for each. Calendar Clock changes only the indicator's own entries in them, and **Show** puts them back. There's no background log watching or polling: the app is woken only when macOS changes the indicator. The first time each app uses Protection Override, its Live Activity can show for about 10 seconds, until macOS saves which app it is; after that it stays hidden. Don't use this alongside Disbar, as both would change the same settings.
+The first time, macOS may ask you to allow access to two settings files; just click **Allow** for each. Calendar Clock changes only the indicator's own entries in them, and **Show** puts them back. There's no background log watching or polling: the app is woken only when macOS changes the indicator. The first time each app uses Protection Override, its Live Activity can show for about 10 seconds, until macOS saves which app it is; after that it stays hidden. Don't use this alongside Disbar or another app that hides the indicator, as they would change the same settings. [Vorssaint](https://github.com/vorssaint/vorssaint-utils) has [a similar option proposed](https://github.com/vorssaint/vorssaint-utils/pull/5429); if you use that instead, choose **Show** here.
 
 ## Lightweight by design
 
