@@ -36,6 +36,7 @@ It suits me perfectly, and I hope someone else finds it useful too.
 - **‹ • ›** to step through months; the dot takes you back to today.
 - **Choice of menu bar icon**: the app icon, an outline version of it, a calendar, a calendar with today's date, or just the date ("27" or "Fri 27").
 - **Liquid Glass** drop-down on macOS 26 and later.
+- **Hide the Protection Override indicator** (macOS 27.3 and later, off by default): see [below](#hiding-the-protection-override-indicator).
 - **Open at Login** from the ⋯ menu.
 
 <p align="center">
@@ -44,13 +45,27 @@ It suits me perfectly, and I hope someone else finds it useful too.
   <img src="docs/menu-bar-icons.png" width="410" alt="The menu bar icon styles">
 </p>
 
+## Hiding the Protection Override indicator
+
+From macOS 27.3, a Live Activity appears when an app with **System & App Protection Override** permission reads your screen or controls other apps. Turn that off for an app and macOS shows a menu bar icon instead. **⋯ → Protection Indicator** lets you choose:
+
+- **Show**: macOS's normal behaviour (the default).
+- **Menu Bar Icon Only**: no Live Activity, just the small icon.
+- **Hide**: neither.
+
+**Apply To** limits this to apps you trust, so anything else still shows an indicator.
+
+Think before hiding it for every app: it's how macOS tells you that something, including an AI tool, is reading your screen or controlling other apps. System Settings → Privacy & Security still lists which apps have permission.
+
+The first time, macOS may ask you to allow access to two settings files; just click **Allow** for each. Calendar Clock changes only the indicator's own entries in them, and **Show** puts them back. There's no background log watching or polling: the app is woken only when macOS changes the indicator. The first time each app uses Protection Override, its Live Activity can show for about 10 seconds, until macOS saves which app it is; after that it stays hidden. Don't use this alongside Disbar, as both would change the same settings.
+
 ## Lightweight by design
 
-Calendar Clock is a single Swift file built with plain AppKit, without SwiftUI:
+Calendar Clock is two Swift files built with plain AppKit, without SwiftUI:
 
 - It uses about **12 MB** of memory at rest and about **18 MB** after use.
 - It uses **0% CPU** while closed. The clock only ticks while the drop-down is open, and the drop-down is built when you click and thrown away when it closes.
-- It has no text fields and no system menus, both of which load frameworks that never unload. Custom views are drawn on the CPU and handed to the system as finished images, so the app never sets up its own GPU pipeline.
+- It has no editable text fields and no system menus, both of which load frameworks that never unload. Custom views are drawn on the CPU and handed to the system as finished images, so the app never sets up its own GPU pipeline.
 
 ## Requirements
 
@@ -106,11 +121,13 @@ Calendar Clock never reads, creates or changes your events. If you'd rather not 
 
 ## Uninstall
 
-Turn off **⋯ → Open at Login**, quit the app (**⋯ → Quit Calendar Clock**), then move **Calendar Clock** to the Bin from Applications (or from `~/Applications` if you built it yourself).
+If you hid the Protection Override indicator, set **⋯ → Protection Indicator** back to **Show** first. Turn off **⋯ → Open at Login**, quit the app (**⋯ → Quit Calendar Clock**), then move **Calendar Clock** to the Bin from Applications (or from `~/Applications` if you built it yourself).
 
 ## Credits
 
 Inspired by Menu Bar Calendar, which I used before writing this. Calendar Clock is an independent project, not affiliated with it, and shares none of its code or artwork.
+
+Hiding the Protection Override indicator is based on [Disbar](https://github.com/stuible/disbar) by Josh Stuible, which worked out how to do it (MIT, see [LICENSE-Disbar](LICENSE-Disbar)).
 
 ## Licence
 

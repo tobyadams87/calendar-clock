@@ -7,21 +7,18 @@ set -e
 cd "$(dirname "$0")"
 
 BUNDLE_ID="${BUNDLE_ID:-io.github.tobyadams87.calendarclock}"
-VERSION="1.0.1"
-if [[ "$1" == "release" ]]; then
-  # Assembled outside iCloud Drive: its file metadata makes code signing fail.
-  STAGE="$(mktemp -d)/Calendar Clock"
-  rm -rf dist && mkdir -p dist
-  APP="$STAGE/Calendar Clock.app"
-else
-  APP="$HOME/Applications/Calendar Clock.app"
-fi
+VERSION="1.1.0"
+# Assembled outside iCloud Drive (its file metadata makes code signing fail), and only installed
+# once everything has worked, so a failed build never removes the installed app.
+STAGE="$(mktemp -d)/Calendar Clock"
+APP="$STAGE/Calendar Clock.app"
 
 echo "Compiling…"
-rm -rf "$APP"
-mkdir -p "$(dirname "$APP")" "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -parse-as-library -target arm64-apple-macos14 \
-  -o "$APP/Contents/MacOS/CalendarClock" CalendarClock.swift
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+swiftc -Osize -wmo -parse-as-library -target arm64-apple-macos14 \
+  -o "$APP/Contents/MacOS/CalendarClock" CalendarClock.swift ProtectionIndicator.swift
+strip -x "$APP/Contents/MacOS/CalendarClock"
+cp LICENSE-Disbar "$APP/Contents/Resources/LICENSE-Disbar.txt"
 cp icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -34,7 +31,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>CalendarClock</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleVersion</key><string>$VERSION</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -55,6 +52,7 @@ xattr -cr "$APP"
 codesign --force --sign - -r="designated => identifier \"$BUNDLE_ID\"" "$APP"
 
 if [[ "$1" == "release" ]]; then
+  rm -rf dist && mkdir -p dist
   # A disk image with the app and a shortcut to Applications to drag it into.
   ln -s /Applications "$STAGE/Applications"
   DMG="dist/CalendarClock-$VERSION.dmg"
@@ -64,6 +62,11 @@ if [[ "$1" == "release" ]]; then
   exit 0
 fi
 
+INSTALLED="$HOME/Applications/Calendar Clock.app"
 pkill -x CalendarClock || true
-open "$APP"
-echo "Installed and launched: $APP"
+mkdir -p "$HOME/Applications"
+rm -rf "$INSTALLED"
+ditto "$APP" "$INSTALLED"
+rm -rf "$(dirname "$STAGE")"
+open "$INSTALLED"
+echo "Installed and launched: $INSTALLED"

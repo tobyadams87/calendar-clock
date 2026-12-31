@@ -6,9 +6,11 @@ import ServiceManagement
 // Built to be lighter than Menu Bar Calendar, the app it replaces:
 //  • plain AppKit throughout (no SwiftUI), with few objects: the month grid and the
 //    month chooser are each one view that draws itself;
-//  • no text fields anywhere, so macOS never loads its typing system into the app;
+//  • no editable text fields, so macOS never loads its typing system into the app;
 //  • the drop-down is built each time it opens and thrown away when it closes;
 //  • the clock only ticks while the drop-down is open, so a closed app sits idle.
+//
+// ProtectionIndicator.swift holds the optional hiding of macOS's Protection Override indicator.
 
 // MARK: - App
 
@@ -54,6 +56,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                name: .NSCalendarDayChanged, object: nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(updateIcon),
                                                           name: NSWorkspace.didWakeNotification, object: nil)
+        // The language, region or 12/24-hour setting changed.
+        NotificationCenter.default.addObserver(self, selector: #selector(localeChanged),
+                                               name: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        ProtectionIndicator.shared.start()
+    }
+
+    @objc private func localeChanged() {
+        DispatchQueue.main.async { [weak self] in
+            Formats.reset()
+            self?.updateIcon()
+        }
     }
 
     @objc private func updateIcon() {
@@ -152,12 +165,6 @@ enum MenuBarIcon: String, CaseIterable {
     }
     static var onChange: (() -> Void)?
 
-    private static let dayAndDateFormat: DateFormatter = {
-        let f = DateFormatter()
-        f.setLocalizedDateFormatFromTemplate("EEEd")
-        return f
-    }()
-
     /// What this style shows right now: an image for the icon styles, text for the others.
     var image: NSImage? {
         switch self {
@@ -175,15 +182,16 @@ enum MenuBarIcon: String, CaseIterable {
     var text: String? {
         switch self {
         case .date: return String(Calendar.current.component(.day, from: Date()))
-        case .dayAndDate: return Self.dayAndDateFormat.string(from: Date())
+        case .dayAndDate: return Formats.dayAndDate.string(from: Date())
         default: return nil
         }
     }
 
     static func apply(to button: NSStatusBarButton) {
-        button.image = current.image
-        button.title = current.text ?? ""
-        button.imagePosition = current.image == nil ? .noImage : .imageOnly
+        let style = current, image = style.image
+        button.image = image
+        button.title = style.text ?? ""
+        button.imagePosition = image == nil ? .noImage : .imageOnly
         button.setAccessibilityLabel("Calendar Clock")
     }
 
@@ -242,16 +250,25 @@ enum LoginItem {
     }
 }
 
-/// Shared date formatters (created once, on first use).
+/// Shared date formatters, created again only when the Mac's language or region settings change
+/// (a formatter keeps the pattern, such as 12- or 24-hour, that it was made with).
 enum Formats {
     private static func make(_ template: String) -> DateFormatter {
         let f = DateFormatter()
         f.setLocalizedDateFormatFromTemplate(template)
         return f
     }
-    static let time = make("jms")
-    static let longDate = make("EEEEdMMMMy")
-    static let month = make("MMMMy")
+    private(set) static var time = make("jms")
+    private(set) static var longDate = make("EEEEdMMMMy")
+    private(set) static var month = make("MMMMy")
+    private(set) static var dayAndDate = make("EEEd")
+
+    static func reset() {
+        time = make("jms")
+        longDate = make("EEEEdMMMMy")
+        month = make("MMMMy")
+        dayAndDate = make("EEEd")
+    }
 }
 
 /// A view that draws itself on the CPU into an image and hands Core Animation the finished
@@ -529,7 +546,8 @@ final class OptionsMenuView: ImageBackedView {
                 x = dest.maxX + 8
             }
             if !row.title.isEmpty {
-                title.draw(at: NSPoint(x: x, y: r.midY - h / 2))
+                title.draw(with: NSRect(x: x, y: r.midY - h / 2, width: r.maxX - 8 - x, height: h),
+                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
                 x += title.size().width + 8
             }
             if let detail = row.detail {
@@ -723,30 +741,71 @@ final class CalendarView: NSView {
 
     @objc private func showMenu(_ sender: NSButton) {
         if optionsOverlay != nil { dismissOptions(); return }
-        presentMenu(iconStyles: false)
+        presentMenu(.main)
     }
 
-    /// The ⋯ menu; "Menu Bar Icon ›" swaps it for the list of icon styles.
-    private func presentMenu(iconStyles: Bool) {
+    private enum MenuPage { case main, iconStyles, indicator, indicatorApps }
+
+    /// The ⋯ menu; rows ending in › swap it for another page.
+    private func presentMenu(_ page: MenuPage) {
         dismissOptions()
         let sender = moreButton!
+        func link(_ title: String, to page: MenuPage, back: Bool = false) -> OptionsMenuView.Item {
+            .init(title: title, checked: false, leading: back ? "‹" : nil, trailing: back ? nil : "›") { [weak self] in
+                self?.presentMenu(page)
+            }
+        }
         var rows: [OptionsMenuView.Item?]
-        if iconStyles {
-            rows = [.init(title: "Menu Bar Icon", checked: false, leading: "‹") { [weak self] in
-                self?.presentMenu(iconStyles: false)
-            }, nil]
+        switch page {
+        case .iconStyles:
+            rows = [link("Menu Bar Icon", to: .main, back: true), nil]
             for style in MenuBarIcon.allCases {
                 rows.append(.init(title: style.text ?? "", checked: MenuBarIcon.current == style,
                                   image: style.image, detail: style.title) { [weak self] in
                     MenuBarIcon.current = style
-                    self?.presentMenu(iconStyles: true)   // stay open to try another
+                    self?.presentMenu(.iconStyles)   // stay open to try another
                 })
             }
-        } else {
-            rows = [
-                .init(title: "Menu Bar Icon", checked: false, trailing: "›") { [weak self] in
-                    self?.presentMenu(iconStyles: true)
-                },
+        case .indicator:
+            rows = [link("Protection Indicator", to: .main, back: true), nil]
+            for mode in ProtectionIndicator.Mode.allCases {
+                rows.append(.init(title: mode.title, checked: ProtectionIndicator.mode == mode) { [weak self] in
+                    ProtectionIndicator.choose(mode)
+                    self?.presentMenu(.indicator)
+                })
+            }
+            if ProtectionIndicator.mode != .show {
+                rows += [nil, link("Apply To", to: .indicatorApps)]
+                if ProtectionIndicator.needsAccess {
+                    rows.append(.init(title: "Allow Access Again…", checked: false) {
+                        ProtectionIndicator.allowAccessAgain()
+                    })
+                }
+            }
+        case .indicatorApps:
+            let trustedOnly = ProtectionIndicator.trustedOnly
+            rows = [link("Apply To", to: .indicator, back: true), nil]
+            for (title, value) in [("All Apps", false), ("Only Trusted Apps", true)] {
+                rows.append(.init(title: title, checked: trustedOnly == value) { [weak self] in
+                    ProtectionIndicator.chooseTrustedOnly(value)
+                    self?.presentMenu(.indicatorApps)
+                })
+            }
+            if trustedOnly {
+                let apps = ProtectionIndicator.seenApps.prefix(8)
+                rows.append(nil)
+                if apps.isEmpty { rows.append(.init(title: "No apps seen yet", checked: false) {}) }
+                for app in apps {
+                    rows.append(.init(title: app.name, checked: ProtectionIndicator.trusted.contains(app.id)) { [weak self] in
+                        ProtectionIndicator.toggleTrust(app.id)
+                        self?.presentMenu(.indicatorApps)
+                    })
+                }
+            }
+        case .main:
+            rows = [link("Menu Bar Icon", to: .iconStyles)]
+            if ProtectionIndicator.isSupported { rows.append(link("Protection Indicator", to: .indicator)) }
+            rows += [
                 .init(title: "Open at Login", checked: LoginItem.enabled) { LoginItem.enabled.toggle() },
                 nil,
                 .init(title: "About Calendar Clock", checked: false) { showAbout() },
@@ -761,7 +820,9 @@ final class CalendarView: NSView {
         catcher.onClick = { [weak self] in self?.dismissOptions() }
 
         // Solid background drawn by the menu itself: a second blurred layer costs GPU memory.
-        menu.setFrameOrigin(NSPoint(x: max(pad, sender.frame.maxX - menu.frame.width + 2), y: sender.frame.maxY + 4))
+        // A long one moves up to fit.
+        menu.setFrameOrigin(NSPoint(x: max(pad, sender.frame.maxX - menu.frame.width + 2),
+                                    y: max(6, min(sender.frame.maxY + 4, contentHeight - menu.frame.height - 6))))
         catcher.addSubview(menu)
         addSubview(catcher)
         optionsOverlay = catcher
